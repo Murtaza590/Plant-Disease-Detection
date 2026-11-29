@@ -1,0 +1,15 @@
+{
+  "registered_model": "plant-disease-classifier",
+  "model_version": 2,
+  "alias": "champion",
+  "architecture": "mobilenet",
+  "test_accuracy": 0.7277,
+  "dataset_version": "3b00ab22e6276e5380e6ecef5a9ad14e.dir",
+  "git_commit": "ae8074a03733921032342729e3acbec9c1c5cd13",
+  "run_id": "9f4aa706a3eb40b6b9e4da877f37483f",
+  "img_size": 224,
+  "num_classes": 10,
+  "tensorflow": "2.21.0",
+  "keras": "3.15.1",
+  "exported_at": "2026-11-29T13:03:10+00:00"
+}
