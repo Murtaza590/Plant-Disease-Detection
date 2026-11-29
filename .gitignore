@@ -8,3 +8,5 @@ __pycache__/
 # NOTE: data/ and models/ are ignored automatically by DVC (see data/.gitignore, models/.gitignore)
 venv/
 .pytest_cache/
+
+logs/

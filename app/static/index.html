@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant Disease Detection</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f3f7f2; margin: 0; color: #1d2b1d; }
+  main { max-width: 520px; margin: 32px auto; padding: 24px; background: #fff; border-radius: 12px;
+         box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  h1 { font-size: 22px; margin-top: 0; }
+  button { background: #2e7d32; color: #fff; border: 0; padding: 10px 18px; border-radius: 8px;
+           font-size: 15px; cursor: pointer; margin-top: 12px; }
+  button:disabled { background: #9bb99d; cursor: not-allowed; }
+  img { max-width: 100%; max-height: 260px; display: block; margin-top: 14px; border-radius: 8px; }
+  .bar { background: #e3e9e2; border-radius: 6px; height: 10px; overflow: hidden; margin: 4px 0 10px; }
+  .bar > div { background: #2e7d32; height: 100%; }
+  .warn { color: #b26a00; font-weight: bold; }
+  .err { color: #b00020; }
+  small { color: #667; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Plant Disease Detection</h1>
+  <p>Upload a photo of a single plant leaf (JPEG or PNG) to predict its disease.</p>
+  <input type="file" id="file" accept="image/jpeg,image/png">
+  <img id="preview" alt="" hidden>
+  <div><button id="go" disabled>Predict</button></div>
+  <div id="result" hidden>
+    <h2 id="disease"></h2>
+    <div>Confidence: <b id="conf"></b></div>
+    <div class="bar"><div id="fill"></div></div>
+    <div id="warn" class="warn" hidden>Low confidence - this may not be a supported leaf photo.</div>
+    <div id="top3"></div>
+    <small id="meta"></small>
+  </div>
+  <p id="error" class="err" hidden></p>
+  <p><small><a href="/docs">API docs</a> &middot; <a href="/model-info">model info</a></small></p>
+</main>
+<script>
+const fileInput = document.getElementById("file"), go = document.getElementById("go");
+const preview = document.getElementById("preview"), result = document.getElementById("result");
+const error = document.getElementById("error");
+const pretty = s => s.replace(/_+/g, " ").trim();
+
+fileInput.onchange = () => {
+  const f = fileInput.files[0];
+  result.hidden = true; error.hidden = true;
+  go.disabled = !f;
+  if (f) { preview.src = URL.createObjectURL(f); preview.hidden = false; }
+};
+
+go.onclick = async () => {
+  const body = new FormData();
+  body.append("file", fileInput.files[0]);
+  go.disabled = true; go.textContent = "Predicting...";
+  error.hidden = true;
+  try {
+    const r = await fetch("predict", { method: "POST", body });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Request failed");
+    document.getElementById("disease").textContent = pretty(j.disease);
+    document.getElementById("conf").textContent = (j.confidence * 100).toFixed(1) + "%";
+    document.getElementById("fill").style.width = (j.confidence * 100) + "%";
+    document.getElementById("warn").hidden = !j.low_confidence;
+    const t = document.getElementById("top3"); t.textContent = "";
+    j.top3.forEach(x => {
+      const d = document.createElement("div");
+      d.textContent = pretty(x.disease) + " - " + (x.confidence * 100).toFixed(1) + "%";
+      t.appendChild(d);
+    });
+    document.getElementById("meta").textContent =
+      "Model: " + (j.architecture || "?") + " v" + j.model_version + " | " + j.latency_ms + " ms";
+    result.hidden = false;
+  } catch (e) {
+    error.textContent = e.message; error.hidden = false;
+  } finally {
+    go.disabled = false; go.textContent = "Predict";
+  }
+};
+</script>
+</body>
+</html>

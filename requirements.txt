@@ -9,3 +9,7 @@ matplotlib
 pyyaml
 sqlalchemy<2.1
 pytest
+fastapi
+uvicorn[standard]
+python-multipart
+httpx
