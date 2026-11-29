@@ -1,4 +1,5 @@
 # Plant Disease Detection - MLOps Phase 1
+![CI/CD](https://github.com/Murtaza590/Plant-Disease-Detection/actions/workflows/ci-cd.yml/badge.svg)
 
 Data versioning + repeatable training pipeline + experiment tracking + model registry
 for classifying PlantVillage leaf images (simple CNN baseline vs MobileNetV2 transfer learning).
