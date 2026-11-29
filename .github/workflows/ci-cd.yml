@@ -128,3 +128,51 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # 4) deploy: tell Render to pull the image we just published, then test the live URL
+  deploy:
+    name: Deploy to Render
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the deployment settings
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ] || [ -z "$APP_URL" ]; then
+            echo "::error::Add the secret RENDER_DEPLOY_HOOK and the variable APP_URL in the repo settings (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Trigger the Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK"
+          echo
+
+      - name: Wait for the live app and test it
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          URL="${APP_URL%/}"
+          echo "Live URL: $URL"
+          echo "Live app: $URL" >> "$GITHUB_STEP_SUMMARY"
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -sf -m 30 "$URL/health" | grep -q '"status":"ok"'; then echo "app is up"; ok=1; break; fi
+            echo "waiting for the service to deploy and wake up... ($i)"
+            sleep 15
+          done
+          test "$ok" = "1"
+          pip install pillow
+          python -c "from PIL import Image; Image.new('RGB', (300, 200), (40, 160, 40)).save('leaf.jpg')"
+          curl -sf -m 60 -F "file=@leaf.jpg;type=image/jpeg" "$URL/predict" | tee prediction.json
+          echo
+          jq -e '.disease and (.confidence >= 0) and (.confidence <= 1)' prediction.json
