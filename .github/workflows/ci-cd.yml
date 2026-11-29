@@ -149,6 +149,10 @@ jobs:
             echo "::error::Add the secret RENDER_DEPLOY_HOOK and the variable APP_URL in the repo settings (Settings > Secrets and variables > Actions)."
             exit 1
           fi
+          if [[ "$APP_URL" =~ ^https?://dashboard\.render\.com(/|$) ]]; then
+            echo "::error::APP_URL points to the Render dashboard. Set it to the public URL of your Render web service (for example, https://<service>.onrender.com)."
+            exit 1
+          fi
 
       - name: Trigger the Render deploy
         env:
