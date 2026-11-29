@@ -16,11 +16,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import tensorflow as tf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
+
+try:                                    # small runtime used inside the Docker image
+    from ai_edge_litert.interpreter import Interpreter
+except ImportError:                     # fallback for machines that have full TensorFlow
+    import tensorflow as tf
+    Interpreter = tf.lite.Interpreter
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SERVING_DIR = Path(os.getenv("SERVING_DIR", BASE_DIR / "serving"))   # model + class names
@@ -31,16 +36,30 @@ ALLOWED_TYPES = {"image/jpeg", "image/png"}
 
 state = {}                      # holds the loaded model, class names and metadata
 log_lock = threading.Lock()
+infer_lock = threading.Lock()   # a TFLite interpreter handles one request at a time
+
+
+def run_model(x: np.ndarray) -> np.ndarray:
+    """Run one image through the model and return the class probabilities."""
+    with infer_lock:
+        interp = state["interpreter"]
+        interp.set_tensor(state["input_index"], x)
+        interp.invoke()
+        return interp.get_tensor(state["output_index"])[0].copy()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once at start-up: load the model so requests are fast."""
-    state["model"] = tf.keras.models.load_model(SERVING_DIR / "model.keras")
+    interp = Interpreter(model_path=str(SERVING_DIR / "model.tflite"), num_threads=2)
+    interp.allocate_tensors()
+    state["interpreter"] = interp
+    state["input_index"] = interp.get_input_details()[0]["index"]
+    state["output_index"] = interp.get_output_details()[0]["index"]
     state["classes"] = json.loads((SERVING_DIR / "class_names.json").read_text())
     state["meta"] = json.loads((SERVING_DIR / "metadata.json").read_text())
     size = state["meta"]["img_size"]
-    state["model"](np.zeros((1, size, size, 3), dtype="float32"), training=False)  # warm-up
+    run_model(np.zeros((1, size, size, 3), dtype="float32"))  # warm-up
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     yield
     state.clear()
@@ -72,7 +91,7 @@ def log_prediction(record: dict):
 
 @app.get("/health")
 def health():
-    if "model" not in state:
+    if "interpreter" not in state:
         raise HTTPException(503, "model not loaded")
     return {"status": "ok", "model_loaded": True, "model_version": state["meta"]["model_version"]}
 
@@ -99,7 +118,7 @@ def predict(file: UploadFile = File(...)):
     x = np.asarray(img.resize((size, size)), dtype="float32")[None, ...]
 
     start = time.perf_counter()
-    probs = state["model"](x, training=False).numpy()[0]
+    probs = run_model(x)
     latency_ms = round((time.perf_counter() - start) * 1000, 1)
 
     order = np.argsort(probs)[::-1]

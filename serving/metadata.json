@@ -9,7 +9,8 @@
   "run_id": "9f4aa706a3eb40b6b9e4da877f37483f",
   "img_size": 224,
   "num_classes": 10,
+  "runtime": "tflite",
   "tensorflow": "2.21.0",
   "keras": "3.15.1",
-  "exported_at": "2026-11-29T13:03:10+00:00"
+  "exported_at": "2026-11-29T18:20:54+00:00"
 }

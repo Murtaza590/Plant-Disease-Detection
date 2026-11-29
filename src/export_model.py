@@ -2,9 +2,10 @@
 
 serving/ is a small folder that goes into git and into the Docker image:
     serving/model.keras         the model the registry calls "champion"
+    serving/model.tflite        the same model converted to TensorFlow Lite (small + fast, used by the API)
     serving/class_names.json    class index -> disease name
     serving/metadata.json       which registry version / run / dataset it came from
-    serving/requirements.txt    packages the API container needs (same TensorFlow as training)
+    serving/requirements.txt    packages the API container needs (a tiny runtime, not full TensorFlow)
 
 Usage: python src/export_model.py
 """
@@ -16,10 +17,16 @@ from pathlib import Path
 
 import keras
 import mlflow
+import numpy as np
 import tensorflow as tf
 from mlflow.tracking import MlflowClient
 
 from utils import load_params
+
+try:                                    # same small runtime that the Docker image uses
+    from ai_edge_litert.interpreter import Interpreter
+except ImportError:                     # fallback: the interpreter inside full TensorFlow
+    Interpreter = tf.lite.Interpreter
 
 
 def main():
@@ -57,6 +64,23 @@ def main():
     model = tf.keras.models.load_model(out / "model.keras")
     assert model.output_shape[-1] == len(class_names), "model outputs != number of classes"
 
+    # 4) convert to TensorFlow Lite so the API container only needs a tiny runtime
+    tflite_bytes = tf.lite.TFLiteConverter.from_keras_model(model).convert()
+    (out / "model.tflite").write_bytes(tflite_bytes)
+
+    # 5) safety check: the TFLite model must give the same answers as the Keras model
+    size = int(run.data.params["img_size"])
+    x = np.random.default_rng(0).uniform(0, 255, (1, size, size, 3)).astype("float32")
+    interp = Interpreter(model_content=tflite_bytes)
+    interp.allocate_tensors()
+    interp.set_tensor(interp.get_input_details()[0]["index"], x)
+    interp.invoke()
+    lite_out = interp.get_tensor(interp.get_output_details()[0]["index"])[0]
+    keras_out = model(x, training=False).numpy()[0]
+    max_diff = float(np.abs(lite_out - keras_out).max())
+    assert max_diff < 1e-3, f"TFLite output differs from Keras output (max diff {max_diff})"
+    print(f"TFLite check passed (max difference vs Keras: {max_diff:.2e})")
+
     meta = {
         "registered_model": name,
         "model_version": int(mv.version),
@@ -66,8 +90,9 @@ def main():
         "dataset_version": mv.tags.get("dataset_version"),
         "git_commit": mv.tags.get("git_commit"),
         "run_id": mv.run_id,
-        "img_size": int(run.data.params["img_size"]),
+        "img_size": size,
         "num_classes": len(class_names),
+        "runtime": "tflite",
         "tensorflow": tf.__version__,
         "keras": keras.__version__,
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -75,14 +100,16 @@ def main():
     (out / "metadata.json").write_text(json.dumps(meta, indent=2))
 
     (out / "requirements.txt").write_text(
-        f"tensorflow-cpu=={tf.__version__}\n"
+        "ai-edge-litert==2.4.1\n"
+        "numpy\n"
         "fastapi>=0.110\n"
-        "uvicorn[standard]>=0.29\n"
+        "uvicorn>=0.29\n"
         "python-multipart>=0.0.9\n"
         "pillow>=10.0\n"
     )
-    size_mb = (out / "model.keras").stat().st_size / 1e6
-    print(f"Exported to serving/  (model.keras = {size_mb:.1f} MB, {len(class_names)} classes)")
+    mb = lambda f: (out / f).stat().st_size / 1e6
+    print(f"Exported to serving/  (model.keras = {mb('model.keras'):.1f} MB, "
+          f"model.tflite = {mb('model.tflite'):.1f} MB, {len(class_names)} classes)")
 
 
 if __name__ == "__main__":
