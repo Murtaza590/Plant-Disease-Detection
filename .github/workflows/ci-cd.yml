@@ -150,6 +150,12 @@ jobs:
             echo "::error::Add the secret RENDER_DEPLOY_HOOK (Settings > Secrets and variables > Actions)."
             exit 1
           fi
+          case "$APP_URL" in
+            http://dashboard.render.com*|https://dashboard.render.com*)
+              echo "::error::APP_URL must be the public Render service URL (for example https://<service-name>.onrender.com), not the Render dashboard URL."
+              exit 1
+              ;;
+          esac
 
       - name: Trigger the Render deploy
         env:
